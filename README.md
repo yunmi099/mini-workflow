@@ -124,6 +124,12 @@ export class SlackNode implements WorkflowNode {
 확장성을 한 단계 끌어올린 부분. **MCP 서버에 연결해 그 `tools/list`를 읽고, 각 tool을 워크플로우 노드로 자동 등록**한다.
 MCP의 tool 모델이 우리 노드 모델과 거의 1:1이라 변환이 자연스럽다:
 
+![MCP 노드를 포함한 워크플로우](./docs/images/builder-mcp.png)
+
+> 위 화면: `Word Count`(`mcp:demo:word_count`)·`Uppercase`(`mcp:demo:uppercase`)는 **MCP 서버의 tool이 자동으로 노드가 된 것**.
+> 코드 한 줄 안 짜고 MCP 서버만 꽂으면 팔레트에 노드로 나타나 워크플로우에 섞어 쓸 수 있다.
+
+
 | MCP `tools/list` | 우리 `NodeRegistry` |
 |---|---|
 | `name` | `type` (`mcp:<server>:<tool>`) |
