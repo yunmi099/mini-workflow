@@ -32,6 +32,17 @@ export interface ExecutionRow {
   nodeExecutions: NodeExecutionRow[];
 }
 
+export interface WorkflowSummary {
+  id: string;
+  name: string;
+  status: 'active' | 'draft';
+  version: number;
+}
+
+export interface WorkflowDetail extends WorkflowSummary {
+  definition: WorkflowDefinition;
+}
+
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(BASE + path, {
     ...init,
@@ -43,6 +54,8 @@ async function http<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   nodeTypes: () => http<NodeDescriptor[]>('/node-types'),
+  listWorkflows: () => http<WorkflowSummary[]>('/workflows'),
+  getWorkflow: (id: string) => http<WorkflowDetail>(`/workflows/${id}`),
   createWorkflow: (name: string, definition: WorkflowDefinition) =>
     http<{ id: string }>('/workflows', {
       method: 'POST',

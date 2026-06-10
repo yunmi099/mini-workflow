@@ -15,14 +15,68 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { CustomNode, WfNodeData } from './CustomNode';
-import { api, ExecutionRow, NodeDescriptor, WorkflowDefinition } from './api';
+import { api, ExecutionRow, NodeDescriptor, WorkflowDefinition, WorkflowSummary } from './api';
 
 const rfNodeTypes = { wf: CustomNode };
 let seq = 1;
 const nextId = () => String(seq++);
 
+/**
+ * 저장된 definition({nodes, edges})을 React Flow 노드/엣지로 변환한다.
+ * - definition엔 좌표가 없으므로 진입깊이(layer)로 자동 배치한다.
+ * - condition에서 나가는 엣지는 label('true'/'false')을 sourceHandle로 붙여 올바른 핸들에 연결.
+ */
+function definitionToGraph(def: WorkflowDefinition, descriptors: NodeDescriptor[]) {
+  const descByType = new Map(descriptors.map((d) => [d.type, d]));
+
+  // 진입깊이 계산: root=0, 자식은 부모 최대깊이+1 (작은 DAG라 반복 완화로 충분)
+  const depth = new Map<string, number>(def.nodes.map((n) => [n.id, 0]));
+  for (let i = 0; i < def.nodes.length; i++) {
+    for (const e of def.edges) {
+      const d = Math.max(depth.get(e.to) ?? 0, (depth.get(e.from) ?? 0) + 1);
+      depth.set(e.to, d);
+    }
+  }
+  const perLayer = new Map<number, number>();
+
+  const nodes: Node<WfNodeData>[] = def.nodes.map((n) => {
+    const d = depth.get(n.id) ?? 0;
+    const idx = perLayer.get(d) ?? 0;
+    perLayer.set(d, idx + 1);
+    const desc = descByType.get(n.type);
+    return {
+      id: n.id,
+      type: 'wf',
+      position: { x: 120 + d * 220, y: 60 + idx * 110 },
+      data: {
+        type: n.type,
+        title: desc?.title ?? n.type,
+        kind: desc?.kind ?? 'processor',
+        config: n.config ?? {},
+      },
+    };
+  });
+
+  const edges: Edge[] = def.edges.map((e) => ({
+    id: `${e.from}-${e.to}-${e.label ?? ''}`,
+    source: e.from,
+    target: e.to,
+    sourceHandle: e.label, // condition의 true/false 핸들과 매칭
+    label: e.label,
+    markerEnd: { type: MarkerType.ArrowClosed },
+    style: e.label === 'false' ? { stroke: '#dc2626' } : undefined,
+  }));
+
+  // 새 노드 id가 불러온 숫자 id와 충돌하지 않도록 seq를 최대값+1로 당김
+  const maxNumeric = Math.max(0, ...def.nodes.map((n) => Number(n.id)).filter((v) => !Number.isNaN(v)));
+  seq = maxNumeric + 1;
+
+  return { nodes, edges };
+}
+
 export function App() {
   const [descriptors, setDescriptors] = useState<NodeDescriptor[]>([]);
+  const [savedWorkflows, setSavedWorkflows] = useState<WorkflowSummary[]>([]);
   const [nodes, setNodes] = useState<Node<WfNodeData>[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
@@ -33,11 +87,48 @@ export function App() {
   const [message, setMessage] = useState('');
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const refreshWorkflows = useCallback(
+    () => api.listWorkflows().then(setSavedWorkflows).catch((e) => setMessage('목록 로드 실패: ' + e)),
+    [],
+  );
+
   useEffect(() => {
     api.nodeTypes().then(setDescriptors).catch((e) => setMessage('node-types 로드 실패: ' + e));
+    refreshWorkflows();
     return () => {
       if (poll.current) clearInterval(poll.current);
     };
+  }, [refreshWorkflows]);
+
+  const loadWorkflow = useCallback(
+    async (id: string) => {
+      if (!id) return;
+      try {
+        const wf = await api.getWorkflow(id);
+        const graph = definitionToGraph(wf.definition, descriptors);
+        setNodes(graph.nodes);
+        setEdges(graph.edges);
+        setName(wf.name);
+        setWorkflowId(wf.id);
+        setSelectedNode(null);
+        setExecution(null);
+        setMessage(`불러옴: ${wf.name} (노드 ${graph.nodes.length}개)`);
+      } catch (e) {
+        setMessage('불러오기 실패: ' + e);
+      }
+    },
+    [descriptors],
+  );
+
+  const newWorkflow = useCallback(() => {
+    setNodes([]);
+    setEdges([]);
+    setWorkflowId(null);
+    setSelectedNode(null);
+    setExecution(null);
+    setName('내 워크플로우');
+    seq = 1;
+    setMessage('새 워크플로우');
   }, []);
 
   const onNodesChange = useCallback(
@@ -102,6 +193,7 @@ export function App() {
         setWorkflowId(wf.id);
         setMessage('저장됨 id=' + wf.id);
       }
+      await refreshWorkflows();
     } catch (e) {
       setMessage('저장 실패: ' + e);
     }
@@ -193,6 +285,23 @@ export function App() {
 
         {/* 우: 설정 + 실행 */}
         <aside className="inspector">
+          <div className="row">
+            <select
+              className="wf-select"
+              value={workflowId ?? ''}
+              onChange={(e) => (e.target.value ? loadWorkflow(e.target.value) : newWorkflow())}
+            >
+              <option value="">+ 새 워크플로우</option>
+              {savedWorkflows.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} (v{w.version})
+                </option>
+              ))}
+            </select>
+            <button className="btn" onClick={newWorkflow}>
+              새로
+            </button>
+          </div>
           <div className="row">
             <input className="name" value={name} onChange={(e) => setName(e.target.value)} />
             <button className="btn" onClick={save}>
