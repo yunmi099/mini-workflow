@@ -58,10 +58,13 @@ mini-workflow/
 │   │   ├── entities/             #   Workflow / Execution / NodeExecution
 │   │   ├── nodes/                #   webhook·cron·condition·transform·slack·http·log·queue-trigger
 │   │   ├── queue/                #   BullMQ 모듈 · 타입세이프 프로듀서 · 중앙 retry 옵션
+│   │   ├── mcp/                  #   MCP 브릿지: tools/list → 동적 노드 등록
 │   │   └── services/             #   WorkflowService(트리거) · ExecutionService(엔진 구동)
 │   ├── apps/api/                 # 워크플로우 CRUD · 노드 타입 · webhook/수동 실행 · 결과 조회
 │   ├── apps/scheduler/           # cron 노드를 동적 등록 → 발화 시 큐 적재
-│   └── apps/worker/              # BullMQ consumer → 엔진 실행 + 재시도
+│   ├── apps/worker/              # BullMQ consumer → 엔진 실행 + 재시도
+│   ├── mcp/demo-mcp-server.mjs   # 자기완결 데모 MCP 서버 (uppercase/word_count)
+│   └── mcp-servers.json          # 연결할 MCP 서버 설정
 ├── web/                          # Vite + React + React Flow 빌더
 ├── docker-compose.yml            # Redis
 └── docs/SPEC.md                  # 아키텍처 심화 문서
@@ -111,6 +114,34 @@ export class SlackNode implements WorkflowNode {
 **새 노드 추가 = 클래스 하나 + providers 배열에 한 줄.** 엔진/switch문은 절대 안 건드린다.
 게다가 이 레지스트리는 `GET /node-types`로 노출되고, **React 빌더의 팔레트가 거기서 자동 생성**된다 — 새 노드를 추가하면 UI에도 자동으로 나타난다.
 
+### 3. MCP 브릿지 — `server/libs/core/src/mcp/`
+
+확장성을 한 단계 끌어올린 부분. **MCP 서버에 연결해 그 `tools/list`를 읽고, 각 tool을 워크플로우 노드로 자동 등록**한다.
+MCP의 tool 모델이 우리 노드 모델과 거의 1:1이라 변환이 자연스럽다:
+
+| MCP `tools/list` | 우리 `NodeRegistry` |
+|---|---|
+| `name` | `type` (`mcp:<server>:<tool>`) |
+| `title` / `description` | `title` |
+| `inputSchema` (JSON Schema) | `configFields` |
+| `tools/call(name, args)` | `execute({ config })` |
+
+```
+MCP 서버 ── tools/list ──▶ McpBridgeService ──▶ NodeRegistry.registerDynamic
+                                                      ↓
+                                         /node-types ─▶ React 팔레트에 자동 노출
+                                         엔진 실행 시 ─▶ client.callTool
+```
+
+→ **MCP 서버 하나 꽂으면 그 tool 전부가 팔레트에 노드로 쏟아진다.** 통합마다 노드를 짜는 대신, MCP 생태계를 그대로 상속.
+- 연결 대상은 `server/mcp-servers.json`에서 설정 (없으면 브릿지는 no-op).
+- 기본 제공: 자기완결적 데모 MCP 서버(`server/mcp/demo-mcp-server.mjs`, `uppercase`/`word_count`) — 키·네트워크 불필요.
+  이건 "우리가 MCP 서버를 만들고(provider) + mini-n8n이 그걸 소비해 노드로 펼친다(consumer)"를 한 번에 보여준다.
+- 외부 서버(filesystem/github 등)도 `command`/`args`만 추가하면 동일하게 노드로 들어온다.
+
+> 토이 한계: api·worker가 각자 MCP 서버 프로세스를 띄운다(프로세스당 1 연결). 프로덕션이라면 worker만 라이브 연결,
+> api는 tool 메타데이터를 캐시하는 식으로 분리하는 게 맞다.
+
 ---
 
 ## 실행 방법
@@ -140,16 +171,17 @@ cd web && npm install && npm run dev    # http://localhost:5173
 ## 검증
 
 ```bash
-cd server && npm test     # 실행 엔진 단위 테스트 7개
+cd server && npm test     # 단위 테스트 12개 (엔진 7 + MCP 스키마 변환 5)
 ```
 
 | 항목 | 내용 |
 |---|---|
 | **엔진 단위 테스트** | 위상정렬 순서 · 사이클 거부 · 조건분기 prune · **다이아몬드 재병합** · unlabeled 무조건 전달 · input 병합 · 실패 전파 |
-| **레지스트리 자동등록** | `/node-types`가 8개 노드를 자동 노출 → 빌더 팔레트로 |
+| **레지스트리 자동등록** | `/node-types`가 노드를 자동 노출 → 빌더 팔레트로 (static 8 + MCP 동적) |
 | **조건분기 (핵심)** | `value:150` → slack success / `value:50` → slack **skipped**(미발송) |
 | **Cron 경로** | scheduler가 cron 노드를 동적 등록 → 발화 → 큐 → worker 실행 |
 | **BullMQ 재시도** | 실패 노드 → 지수 백오프 3회 재시도 → `NodeExecution.attempts` 기록, 전체 `failed` |
+| **MCP 브릿지** | 데모 MCP 서버 연결 → `mcp:demo:uppercase`·`word_count` 노드 자동 등록 → 엔진이 `callTool` 실행 |
 
 ---
 

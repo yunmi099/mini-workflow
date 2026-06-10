@@ -6,6 +6,7 @@ import { Execution } from './entities/execution.entity';
 import { NodeExecution } from './entities/node-execution.entity';
 import { NodesModule } from './nodes/nodes.module';
 import { QueueModule } from './queue/queue.module';
+import { McpModule } from './mcp/mcp.module';
 import { WorkflowService } from './services/workflow.service';
 import { ExecutionService } from './services/execution.service';
 
@@ -34,6 +35,7 @@ const ENTITIES = [Workflow, Execution, NodeExecution];
     TypeOrmModule.forFeature(ENTITIES),
     NodesModule,
     QueueModule,
+    McpModule, // MCP 서버 tool을 동적 노드로 등록 (NodesModule 다음에 초기화됨)
   ],
   providers: [WorkflowService, ExecutionService],
   exports: [WorkflowService, ExecutionService, NodesModule, QueueModule, TypeOrmModule],

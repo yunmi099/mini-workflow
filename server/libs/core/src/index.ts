@@ -13,6 +13,12 @@ export * from './queue/queue.constants';
 export * from './queue/queue.producer';
 export * from './queue/queue.module';
 
+// MCP 브릿지
+export * from './mcp/mcp.config';
+export * from './mcp/schema-to-fields';
+export * from './mcp/mcp-bridge.service';
+export * from './mcp/mcp.module';
+
 // 서비스 / 모듈
 export * from './services/workflow.service';
 export * from './services/execution.service';

@@ -120,6 +120,33 @@ interface WorkflowNode {
 | action | `slack` | Incoming Webhook POST (URL 비우면 dry-run 로그) |
 | action | `http`, `log` | 범용 HTTP / 콘솔 로그 |
 
+### 4.1 MCP 브릿지 — `libs/core/src/mcp/`
+
+같은 플러그인 모델을 한 단계 확장한 것. **MCP 서버에 연결해 `tools/list`를 읽고, 각 tool을
+동적 WorkflowNode로 등록**한다(`McpBridgeService`, `OnModuleInit`). MCP의 tool 모델이 우리 노드
+모델과 거의 1:1이라 변환이 자연스럽다:
+
+| MCP `tools/list` | WorkflowNode |
+|---|---|
+| `name` | `type` = `mcp:<server>:<tool>` |
+| `title`/`description` | `title` |
+| `inputSchema` (JSON Schema) | `configFields` (`schema-to-fields.ts`) |
+| `tools/call(name, args)` | `execute({ config })` → `client.callTool` |
+
+- 정적 노드(@WorkflowNodeDef 스캔)와 동적 노드(MCP)는 `NodeRegistry`에서 동일 취급
+  (`registerDynamic`, `describe().source = 'static' | 'mcp'`).
+- 연결 대상은 `server/mcp-servers.json`(`{ servers: [{ name, command, args, kind? }] }`).
+  파일이 없으면 브릿지는 no-op → MCP는 옵트인.
+- `execute`는 config의 `{{token}}`을 input으로 치환한 뒤 `callTool` → 결과 text를 `output.mcpResult`로.
+- 자기완결 데모 서버 `server/mcp/demo-mcp-server.mjs`(`uppercase`/`word_count`, 무상태)를 함께 제공 →
+  "우리가 MCP 서버를 만들고(provider) + mini-n8n이 소비해 노드로 펼친다(consumer)"를 한 번에 시연.
+- ⚠️ 토이 한계: api·worker가 각자 MCP 서버 프로세스를 스폰(프로세스당 1 연결). 프로덕션이라면
+  worker만 라이브 연결, api는 메타데이터 캐시로 분리.
+- ⚠️ MCP SDK는 ESM-only. nest **webpack 번들**이 ESM 의존성을 묶어주므로 정적 import로 동작한다.
+
+> 방향 정리: "MCP **서버**를 만든다"=우리 기능을 LLM에 노출(provider). "tool list를 mini-n8n에
+> 노출"=mini-n8n이 MCP **클라이언트**로 외부 서버를 소비(consumer, =이 브릿지). 이 프로젝트는 둘 다 한다.
+
 ---
 
 ## 5. 실행 엔진 (★ 심장) — `libs/core/src/engine/workflow.engine.ts`

@@ -38,6 +38,8 @@ export interface NodeDescriptor {
   kind: NodeKind;
   title: string;
   configFields: WorkflowNode['configFields'];
+  /** 정적(@WorkflowNodeDef) vs 런타임 동적(MCP 브릿지 등) 출처 */
+  source: 'static' | 'mcp';
 }
 
 /**
@@ -47,6 +49,8 @@ export interface NodeDescriptor {
 @Injectable()
 export class NodeRegistry implements OnModuleInit {
   private readonly nodes = new Map<string, WorkflowNode>();
+  /** 런타임 동적 등록(MCP 등) type 집합 — 출처 구분용 */
+  private readonly dynamicTypes = new Set<string>();
 
   constructor(
     private readonly discovery: DiscoveryService,
@@ -71,6 +75,19 @@ export class NodeRegistry implements OnModuleInit {
       }
       this.nodes.set(metadata.type, instance as WorkflowNode);
     }
+  }
+
+  /**
+   * 런타임에 노드를 등록한다(@WorkflowNodeDef 스캔 외 경로).
+   * MCP 브릿지가 원격 tool을 WorkflowNode로 변환해 여기에 꽂는다.
+   * → 엔진/팔레트는 정적 노드와 완전히 동일하게 취급한다.
+   */
+  registerDynamic(node: WorkflowNode): void {
+    if (this.nodes.has(node.type)) {
+      throw new Error(`[NodeRegistry] 노드 type 중복(dynamic): '${node.type}'`);
+    }
+    this.nodes.set(node.type, node);
+    this.dynamicTypes.add(node.type);
   }
 
   get(type: string): WorkflowNode {
@@ -100,6 +117,7 @@ export class NodeRegistry implements OnModuleInit {
       kind: n.kind,
       title: n.title,
       configFields: n.configFields ?? [],
+      source: this.dynamicTypes.has(n.type) ? 'mcp' : 'static',
     }));
   }
 }

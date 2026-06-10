@@ -11,6 +11,7 @@
     "test": "jest"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
     "@nestjs/bullmq": "^10.2.1",
     "@nestjs/common": "^10.4.4",
     "@nestjs/config": "^3.2.3",
@@ -25,6 +26,7 @@
     "cron": "^3.1.7",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "zod": "^4.4.3",
     "typeorm": "^0.3.20"
   },
   "devDependencies": {

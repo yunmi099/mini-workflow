@@ -1,0 +1,10 @@
+{
+  "servers": [
+    {
+      "name": "demo",
+      "command": "node",
+      "args": ["mcp/demo-mcp-server.mjs"],
+      "kind": "processor"
+    }
+  ]
+}
